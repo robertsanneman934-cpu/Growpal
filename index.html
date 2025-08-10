@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="manifest" href="manifest.json">
+<title>GrowPal — PWA Grow Log</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>GrowPal</h1>
+    <nav>
+      <button id="tab-plants" class="tab active">Plants</button>
+      <button id="tab-schedule" class="tab">Schedule</button>
+      <button id="tab-logs" class="tab">Logs</button>
+      <button id="tab-settings" class="tab">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="plants" class="panel">
+      <div class="controls">
+        <button id="add-plant-btn" class="primary">+ Add Plant</button>
+      </div>
+      <div id="plants-list" class="list"></div>
+    </section>
+
+    <section id="schedule" class="panel hidden">
+      <h2>Today's Tasks</h2>
+      <div id="tasks-today"></div>
+      <h3>All Schedules</h3>
+      <div id="all-schedules"></div>
+    </section>
+
+    <section id="logs" class="panel hidden">
+      <h2>Logs</h2>
+      <div id="logs-list"></div>
+    </section>
+
+    <section id="settings" class="panel hidden">
+      <h2>Settings & Backup</h2>
+      <label>App theme:
+        <select id="theme-select"><option value="colorful">Colorful</option><option value="simple">Simple</option></select>
+      </label>
+      <div style="margin-top:1rem;">
+        <button id="export-backup" class="primary">Export backup (ZIP)</button>
+        <button id="import-backup">Import backup (ZIP)</button>
+        <input id="import-file" type="file" accept=".zip" style="display:none" />
+      </div>
+      <p class="muted">All data is stored on this device only.</p>
+    </section>
+  </main>
+</div>
+
+<!-- Add/Edit Plant Modal -->
+<div id="modal" class="modal hidden">
+  <div class="modal-content">
+    <h3 id="modal-title">Add Plant</h3>
+    <form id="plant-form">
+      <label>Plant name<input id="plant-name" required></label>
+      <label>Strain<input id="plant-strain"></label>
+      <label>Start date<input id="plant-start" type="date" required></label>
+      <label>Stage
+        <select id="plant-stage">
+          <option>Seedling</option><option>Veg</option><option>Flower</option>
+        </select>
+      </label>
+      <label>Photo<input id="plant-photo" type="file" accept="image/*"></label>
+      <div class="modal-actions">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="cancel-modal">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

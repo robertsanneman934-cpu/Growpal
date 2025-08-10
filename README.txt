@@ -1,0 +1,1 @@
+Open index.html in Safari on your iPad. Then: Share -> Add to Home Screen. All data is local (IndexedDB). Use Settings -> Export backup to download JSON backup.

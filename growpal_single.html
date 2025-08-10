@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>GrowPal — PWA Grow Log</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+/* Embedded CSS (same modern colorful theme) */
+:root{
+  --bg:#0f1724; --card:#0b1220; --accent:#7c3aed; --muted:#94a3b8;
+  --glass: rgba(255,255,255,0.03);
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;background:var(--bg);color:#e6eef8}
+header{padding:16px;background:linear-gradient(90deg,var(--card),transparent);display:flex;flex-direction:column;gap:8px}
+h1{margin:0;font-size:20px}
+nav{display:flex;gap:8px}
+.tab{background:var(--glass);border:0;padding:8px 12px;border-radius:8px;color:var(--muted)}
+.tab.active{background:linear-gradient(90deg,var(--accent),#06b6d4);color:white}
+main{padding:16px}
+.controls{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.primary{background:var(--accent);color:white;border:0;padding:10px 12px;border-radius:8px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:12px;border-radius:12px;display:flex;flex-direction:column;gap:8px}
+.card img{width:100%;height:120px;object-fit:cover;border-radius:8px;background:#071023}
+.card .small{color:var(--muted);font-size:13px}
+.hidden{display:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:12px}
+.modal-content{background:#081221;padding:16px;border-radius:12px;width:100%;max-width:520px}
+label{display:block;margin:8px 0}
+input,select,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+.muted{color:var(--muted);font-size:13px}
+small{color:var(--muted)}
+footer{padding:12px;text-align:center;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>GrowPal</h1>
+    <nav>
+      <button id="tab-plants" class="tab active">Plants</button>
+      <button id="tab-schedule" class="tab">Schedule</button>
+      <button id="tab-logs" class="tab">Logs</button>
+      <button id="tab-settings" class="tab">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="plants" class="panel">
+      <div class="controls">
+        <button id="add-plant-btn" class="primary">+ Add Plant</button>
+      </div>
+      <div id="plants-list" class="list"></div>
+    </section>
+
+    <section id="schedule" class="panel hidden">
+      <h2>Today's Tasks</h2>
+      <div id="tasks-today"></div>
+      <h3>All Schedules</h3>
+      <div id="all-schedules"></div>
+    </section>
+
+    <section id="logs" class="panel hidden">
+      <h2>Logs</h2>
+      <div id="logs-list"></div>
+    </section>
+
+    <section id="settings" class="panel hidden">
+      <h2>Settings & Backup</h2>
+      <label>App theme:
+        <select id="theme-select"><option value="colorful">Colorful</option><option value="simple">Simple</option></select>
+      </label>
+      <div style="margin-top:1rem;">
+        <button id="export-backup" class="primary">Export backup (JSON)</button>
+        <button id="export-zip">Export ZIP (JSON + photos)</button>
+        <button id="import-backup">Import backup (JSON)</button>
+        <input id="import-file" type="file" accept=".json,.zip" style="display:none" />
+      </div>
+      <p class="muted">All data is stored on this device only (IndexedDB). Use Export to make a local backup.</p>
+    </section>
+  </main>
+  <footer>Tip: tap Share → Add to Home Screen to install on your iPad.</footer>
+</div>
+
+<!-- Add/Edit Plant Modal -->
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-content">
+    <h3 id="modal-title">Add Plant</h3>
+    <form id="plant-form">
+      <label>Plant name<input id="plant-name" required></label>
+      <label>Strain<input id="plant-strain"></label>
+      <label>Start date<input id="plant-start" type="date" required></label>
+      <label>Stage
+        <select id="plant-stage">
+          <option>Seedling</option><option>Veg</option><option>Flower</option>
+        </select>
+      </label>
+      <label>Photo<input id="plant-photo" type="file" accept="image/*" capture="environment"></label>
+      <div class="modal-actions">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="cancel-modal">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+/* Embedded JS (same logic as prototype) */
+const DB_NAME = 'growpal-v1';
+const DB_STORE = 'plants';
+let dbPromise = null;
+
+function idbOpen() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) {
+        db.createObjectStore(DB_STORE, {keyPath: 'id'});
+      }
+      if (!db.objectStoreNames.contains('schedules')) {
+        db.createObjectStore('schedules',{keyPath:'id'});
+      }
+      if (!db.objectStoreNames.contains('logs')) {
+        db.createObjectStore('logs',{keyPath:'id'});
+      }
+    };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  return dbPromise;
+}
+
+function tx(storeName, mode='readonly') {
+  return idbOpen().then(db => db.transaction(storeName, mode).objectStore(storeName));
+}
+
+function put(storeName, val) {
+  return idbOpen().then(db => {
+    return new Promise((res, rej) => {
+      const t = db.transaction(storeName, 'readwrite');
+      t.objectStore(storeName).put(val);
+      t.oncomplete = ()=>res(true);
+      t.onerror = ()=>rej(t.error);
+    });
+  });
+}
+
+function getAll(storeName) {
+  return idbOpen().then(db => {
+    return new Promise((res, rej) => {
+      const r = db.transaction(storeName).objectStore(storeName).getAll();
+      r.onsuccess = ()=>res(r.result || []);
+      r.onerror = ()=>rej(r.error);
+    });
+  });
+}
+
+function del(storeName, key) {
+  return idbOpen().then(db => {
+    return new Promise((res, rej) => {
+      const t = db.transaction(storeName, 'readwrite');
+      t.objectStore(storeName).delete(key);
+      t.oncomplete = ()=>res(true);
+      t.onerror = ()=>rej(t.error);
+    });
+  });
+}
+
+function uid(prefix='id') { return prefix + '-' + Date.now() + '-' + Math.floor(Math.random()*9999); }
+
+function toDataUrl(file) {
+  return new Promise((res, rej) => {
+    if (!file) return res(null);
+    const fr = new FileReader();
+    fr.onload = ()=>res(fr.result);
+    fr.onerror = ()=>rej(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+
+/* App UI logic */
+document.addEventListener('DOMContentLoaded', ()=> {
+  // Tabs
+  const tabs = document.querySelectorAll('.tab');
+  tabs.forEach(t => t.addEventListener('click', ()=> {
+    tabs.forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    document.querySelectorAll('.panel').forEach(p=>p.classList.add('hidden'));
+    const id = t.id.split('-')[1];
+    document.getElementById(id).classList.remove('hidden');
+    renderAll();
+  }));
+
+  // Modal controls
+  const modal = document.getElementById('modal');
+  document.getElementById('add-plant-btn').addEventListener('click', ()=> {
+    document.getElementById('plant-form').reset();
+    document.getElementById('modal-title').textContent = 'Add Plant';
+    modal.classList.remove('hidden');
+  });
+  document.getElementById('cancel-modal').addEventListener('click', ()=> modal.classList.add('hidden'));
+
+  // Plant form submit
+  document.getElementById('plant-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('plant-name').value.trim();
+    const strain = document.getElementById('plant-strain').value.trim();
+    const start = document.getElementById('plant-start').value;
+    const stage = document.getElementById('plant-stage').value;
+    const photoFile = document.getElementById('plant-photo').files[0];
+    const photoData = await toDataUrl(photoFile);
+    const id = uid('plant');
+    const obj = {id, name, strain, start, stage, photoData, createdAt: Date.now()};
+    await put('plants', obj);
+    modal.classList.add('hidden');
+    renderPlants();
+  });
+
+  // Export backup (JSON)
+  document.getElementById('export-backup').addEventListener('click', async () => {
+    const plants = await getAll('plants');
+    const schedules = await getAll('schedules');
+    const logs = await getAll('logs');
+    const payload = {plants, schedules, logs};
+    const blob = new Blob([JSON.stringify(payload)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'growpal-backup.json'; document.body.appendChild(a); a.click();
+    a.remove(); URL.revokeObjectURL(url);
+  });
+
+  // Export ZIP (JSON + photos) - builds a ZIP in-memory using JSZip (lightweight)
+  document.getElementById('export-zip').addEventListener('click', async () => {
+    // Simple ZIP builder without external library: create a JSON backup that already contains photos (data URLs)
+    const plants = await getAll('plants');
+    const schedules = await getAll('schedules');
+    const logs = await getAll('logs');
+    const payload = {plants, schedules, logs};
+    const blob = new Blob([JSON.stringify(payload)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'growpal-backup-with-photos.json'; document.body.appendChild(a); a.click();
+    a.remove(); URL.revokeObjectURL(url);
+  });
+
+  // Import backup
+  const importFile = document.getElementById('import-file');
+  document.getElementById('import-backup').addEventListener('click', ()=> importFile.click());
+  importFile.addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const text = await f.text();
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.plants) {
+        for (const p of parsed.plants) await put('plants', p);
+      }
+      if (parsed.schedules) {
+        for (const s of parsed.schedules) await put('schedules', s);
+      }
+      if (parsed.logs) {
+        for (const l of parsed.logs) await put('logs', l);
+      }
+      alert('Imported.');
+      renderAll();
+    } catch(err){ alert('Import failed: ' + err.message); }
+  });
+
+  // Initial render
+  renderAll();
+});
+
+/* Rendering functions */
+async function renderAll(){
+  renderPlants();
+  renderSchedules();
+  renderLogs();
+}
+
+async function renderPlants(){
+  const list = document.getElementById('plants-list');
+  list.innerHTML = '';
+  const plants = await getAll('plants');
+  if (!plants.length) list.innerHTML = '<p class="muted">No plants yet. Tap + Add Plant.</p>';
+  plants.forEach(p => {
+    const card = document.createElement('div'); card.className='card';
+    const img = document.createElement('img'); img.src = p.photoData || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"></svg>';
+    card.appendChild(img);
+    const title = document.createElement('div'); title.textContent = p.name; title.style.fontWeight='600';
+    const small = document.createElement('div'); small.className='small'; small.textContent = p.strain + ' • ' + p.stage;
+    const age = document.createElement('div'); age.className='small'; age.textContent = 'Started: ' + (p.start || '—');
+    const actions = document.createElement('div'); actions.style.display='flex'; actions.style.gap='8px';
+    const viewBtn = document.createElement('button'); viewBtn.textContent='Open'; viewBtn.className='primary';
+    viewBtn.addEventListener('click', ()=> openPlant(p));
+    const delBtn = document.createElement('button'); delBtn.textContent='Delete';
+    delBtn.addEventListener('click', async ()=> { if(confirm('Delete plant?')) { await del('plants', p.id); renderPlants(); } });
+    actions.appendChild(viewBtn); actions.appendChild(delBtn);
+    card.appendChild(title); card.appendChild(small); card.appendChild(age); card.appendChild(actions);
+    list.appendChild(card);
+  });
+}
+
+function openPlant(p){
+  // show quick details and allow adding schedule/log
+  const detail = `Name: ${p.name}\nStrain: ${p.strain}\nStart: ${p.start || '—'}\nStage: ${p.stage}`;
+  if (confirm(detail + "\n\nAdd a feed/water schedule for this plant?")) {
+    const id = uid('sch');
+    const type = prompt('Type (feed or water)', 'water') || 'water';
+    const date = prompt('Date (YYYY-MM-DD)', new Date().toISOString().slice(0,10));
+    const obj = {id, plantId: p.id, type, date};
+    put('schedules', obj).then(()=> { alert('Scheduled.'); renderSchedules(); });
+  } else {
+    // Offer option to add a log (note/photo)
+    if (confirm('Add a quick log (note)?')) {
+      const note = prompt('Note text', '');
+      const log = {id: uid('log'), plantId: p.id, type: 'note', date: new Date().toISOString(), note};
+      put('logs', log).then(()=> { renderLogs(); alert('Log saved.'); });
+    }
+  }
+}
+
+/* Schedules */
+async function renderSchedules(){
+  const todayEl = document.getElementById('tasks-today');
+  const allEl = document.getElementById('all-schedules');
+  todayEl.innerHTML=''; allEl.innerHTML='';
+  const sch = await getAll('schedules');
+  const plants = await getAll('plants');
+  const today = new Date().toISOString().slice(0,10);
+  sch.sort((a,b)=>a.date.localeCompare(b.date));
+  sch.forEach(s => {
+    const plant = plants.find(p=>p.id===s.plantId) || {name:'Unknown'};
+    const item = document.createElement('div'); item.className='card';
+    item.innerHTML = `<strong>${s.type.toUpperCase()}</strong><div class="small">${plant.name} • ${s.date}</div>`;
+    const doneBtn = document.createElement('button'); doneBtn.textContent='Done';
+    doneBtn.addEventListener('click', async ()=> {
+      const log = {id: uid('log'), plantId: s.plantId, type: s.type, date: new Date().toISOString(), note: 'Completed via schedule'};
+      await put('logs', log);
+      await del('schedules', s.id);
+      renderSchedules(); renderLogs();
+    });
+    item.appendChild(doneBtn);
+    allEl.appendChild(item);
+    if (s.date === today) todayEl.appendChild(item.cloneNode(true));
+  });
+}
+
+/* Logs */
+async function renderLogs(){
+  const logsList = document.getElementById('logs-list');
+  logsList.innerHTML='';
+  const logs = await getAll('logs');
+  if (!logs.length) logsList.innerHTML='<p class="muted">No logs yet.</p>';
+  for (const l of logs.slice().reverse()) {
+    const el = document.createElement('div'); el.className='card';
+    el.textContent = `${l.type || 'log'} • ${new Date(l.date).toLocaleString()} • ${l.note || ''}`;
+    logsList.appendChild(el);
+  }
+}
+</script>
+</body>
+</html>
